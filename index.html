@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>air-chord — Gesture Synth</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --text:#e6edf3;
+    --muted:#8b949e; --accent:#58a6ff; --accent2:#f0b429; --danger:#f85149;
+    --ok:#3fb950; --border:#30363d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+  header{padding:14px 20px 6px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  header h1{margin:0;font-size:26px;letter-spacing:.02em}
+  header .ver{color:var(--muted);font-size:13px}
+  header .tag{color:var(--muted);font-size:14px}
+  main{display:flex;gap:16px;padding:12px 20px 24px;flex-wrap:wrap;align-items:flex-start}
+  .stage-wrap{flex:2 1 640px;min-width:320px}
+  canvas#stage{width:100%;aspect-ratio:16/9;background:#000;border:1px solid var(--border);
+    border-radius:12px;display:block}
+  .side{flex:1 1 300px;min-width:280px;display:flex;flex-direction:column;gap:12px}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px}
+  .panel h2{margin:0 0 10px;font-size:15px;color:var(--muted);font-weight:600}
+  .readout{display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+  #chordName{font-size:56px;font-weight:800;line-height:1;min-height:56px}
+  .readout .sub{color:var(--muted);font-size:15px;line-height:1.7}
+  .readout .sub b{color:var(--text)}
+  #modifierLabel{color:var(--accent2);font-weight:700}
+  button{background:var(--panel2);color:var(--text);border:1px solid var(--border);
+    border-radius:8px;padding:9px 14px;font-size:15px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:default}
+  button.primary{background:var(--accent);color:#04101f;font-weight:700;border-color:var(--accent)}
+  button.recording{background:var(--danger);color:#fff;border-color:var(--danger);font-weight:700}
+  button.active{background:var(--accent);color:#04101f;font-weight:700;border-color:var(--accent)}
+  .btn-row{display:flex;gap:8px;flex-wrap:wrap}
+  .status{font-size:14px;line-height:1.8;color:var(--muted)}
+  .status b{color:var(--text)}
+  .status .err{color:var(--danger);word-break:break-all}
+  .status .ok{color:var(--ok)}
+  #deniedHelp{display:none;margin-top:8px;font-size:13.5px;line-height:1.8;
+    background:var(--panel2);border-radius:8px;padding:10px 12px}
+  label.check{display:flex;gap:8px;align-items:center;font-size:14.5px;cursor:pointer;padding:4px 0}
+  .volbar{height:10px;background:var(--panel2);border-radius:5px;overflow:hidden;margin-top:6px}
+  #volFill{height:100%;width:70%;background:var(--accent);transition:width .08s linear}
+  #downloads{display:none;flex-direction:column;gap:8px;margin-top:10px}
+  #downloads a{color:var(--accent);font-size:15px}
+  .howto{font-size:14px;line-height:1.9;color:var(--muted)}
+  .howto b{color:var(--text)}
+  .howto table{border-collapse:collapse;margin:6px 0}
+  .howto td{padding:2px 14px 2px 0;vertical-align:top}
+  #recIndicator{color:var(--danger);font-weight:700;display:none}
+  footer{padding:0 20px 20px;color:var(--muted);font-size:13px;line-height:1.8}
+</style>
+</head>
+<body>
+<header>
+  <h1>air-chord</h1>
+  <span class="tag">両手のジェスチャーでコードを弾いて歌う Gesture Synth</span>
+  <span class="ver">v0.1.0</span>
+</header>
+
+<main>
+  <div class="stage-wrap">
+    <canvas id="stage" width="1280" height="720"></canvas>
+    <div class="panel" style="margin-top:12px">
+      <div class="readout">
+        <div id="chordName">—</div>
+        <div class="sub">
+          キー <b id="keyLabel">C</b>　度数 <b id="degreeLabel">—</b><br>
+          <span id="modifierLabel"></span>
+          <span id="handStatus">手が検出されていません</span>
+        </div>
+      </div>
+      <div class="status" style="margin-top:8px">音量 <b id="volLabel">70%</b>（右手グーの高さで調整）</div>
+      <div class="volbar"><div id="volFill"></div></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <h2>カメラ・マイク</h2>
+      <div class="btn-row">
+        <button id="allowBtn" class="primary">カメラとマイクを許可する</button>
+      </div>
+      <div class="status" id="permStatus" style="margin-top:8px">
+        権限状態: カメラ <b id="camPerm">未確認</b> / マイク <b id="micPerm">未確認</b><br>
+        <span id="streamStatus">まだ開始していません</span><br>
+        <span class="err" id="permError"></span>
+      </div>
+      <div id="deniedHelp">
+        許可が拒否されています。Floorp / Firefox では、アドレスバー左のサイト情報アイコン →
+        <b>Connection secure</b> → <b>More information</b> → <b>Permissions</b> タブで
+        <b>Use the Camera</b> / <b>Use the Microphone</b> の <b>Block</b> を外してから、
+        ページを再読み込みしてもう一度ボタンを押してください。
+        Chrome ではアドレスバー左のアイコン → <b>Site settings</b> → <b>Camera</b> / <b>Microphone</b> を
+        <b>Allow</b> にしてください。
+      </div>
+      <label class="check"><input type="checkbox" id="swapHands"> 左右の手を入れ替える（判定が逆のとき）</label>
+      <label class="check"><input type="checkbox" id="micMix" checked> 録画・音声保存に歌声（マイク）を混ぜる</label>
+    </div>
+
+    <div class="panel">
+      <h2>サウンド（キー 1 / 2 / 3 でも切替）</h2>
+      <div class="btn-row">
+        <button data-sound="piano" class="soundBtn active">1 ピアノ</button>
+        <button data-sound="synth" class="soundBtn">2 シンセ</button>
+        <button data-sound="guitar" class="soundBtn">3 ギター風</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>録画・音声保存</h2>
+      <div class="btn-row">
+        <button id="recBtn" disabled>● 録画開始</button>
+        <span id="recIndicator">● REC <span id="recTime">0:00</span></span>
+      </div>
+      <div class="status">映像＋指ドット＋コード名と、シンセ音＋歌声を録ります。停止後に動画（MP4優先／WebM）と音声（MP3／WAV）を保存できます。</div>
+      <div id="downloads"></div>
+    </div>
+
+    <div class="panel howto">
+      <h2>操作方法</h2>
+      <table>
+        <tr><td><b>左手 1〜5本</b></td><td>度数1〜5（キーCなら C / Dm / Em / F / G）</td></tr>
+        <tr><td><b>左手 🤘</b></td><td>6度（キーCなら Am）</td></tr>
+        <tr><td><b>左手の倒し</b></td><td>まっすぐ=ダイアトニック / 内側=メジャー / 外側=マイナー</td></tr>
+        <tr><td><b>左手グー</b></td><td>ミュート。この間だけ右手でキー選択できる</td></tr>
+        <tr><td><b>右手 1〜5本・🤘</b></td><td>左グー中に静止保持でキー C・D・E・F・G・A（ラッチ）</td></tr>
+        <tr><td><b>右手グーの高さ</b></td><td>音量</td></tr>
+        <tr><td><b>右手パーの下振り</b></td><td>コードを弾き直す（速さ＝強さ）</td></tr>
+      </table>
+      左手でコードを出している間の右手（出している間だけ有効）:
+      <b>1本</b>=キー+1半音 / <b>2本</b>=キー−1半音 / <b>3本</b>=7度に上書き / <b>4本</b>=セブンス追加
+    </div>
+  </div>
+</main>
+
+<footer>
+  映像・音声は端末内でのみ処理され、外部へ送信されません。録画・保存はボタンを押したときだけ行われます。
+  手の追跡は MediaPipe Hands（CDNから読み込み）を使用します。
+</footer>
+
+<video id="cam" playsinline muted style="display:none"></video>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+<script>
+"use strict";
+/* ============================================================
+   air-chord — Gesture Synth
+   左手=コード（度数・倒し・ミュート） / 右手=キー・音量・ストラム・修飾
+   ============================================================ */
+
+// === CHORD LOGIC START ===
+// DOMに依存しない純粋ロジック（Nodeで抽出テスト可能）
+const NOTE_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const SCALE_INTERVALS = [0,2,4,5,7,9,11];            // メジャースケール 度数1〜7
+const DIATONIC_QUALITY = ["major","minor","minor","major","major","minor","dim"];
+const KEY_PCS = [0,2,4,5,7,9];                       // 右手1〜5本・🤘 → キー C D E F G A
+const TILT_THRESHOLD_RAD = 0.35;                     // 約20度。実機調整用
+
+function pcName(pc){ return NOTE_NAMES[((pc % 12) + 12) % 12]; }
+
+// tilt: "straight" | "in"（内側=メジャー） | "out"（外側=マイナー）
+function chordFor(keyPc, degree, tilt, seventh){
+  const rootPc = ((keyPc + SCALE_INTERVALS[degree - 1]) % 12 + 12) % 12;
+  let quality = DIATONIC_QUALITY[degree - 1];
+  if (tilt === "in") quality = "major";
+  if (tilt === "out") quality = "minor";
+  const triad = quality === "major" ? [0,4,7]
+              : quality === "minor" ? [0,3,7] : [0,3,6];
+  const intervals = seventh ? triad.concat([10]) : triad.slice();
+  let suffix = quality === "major" ? "" : quality === "minor" ? "m" : "dim";
+  if (seventh) suffix = quality === "major" ? "7" : quality === "minor" ? "m7" : "m7b5";
+  // ルートをMIDI 55〜66の範囲に置く（G=55, C=60, B=66）
+  const rootMidi = 55 + (((rootPc - 7) % 12) + 12) % 12;
+  return {
+    name: pcName(rootPc) + suffix,
+    rootPc, quality, seventh: !!seventh,
+    midiNotes: intervals.map(i => rootMidi + i),
+  };
+}
+
+// 指の開閉 {thumb,index,middle,ring,pinky} → 値 0〜6（🤘=6、それ以外は本数）
+function gestureValue(f){
+  if (f.index && f.pinky && !f.middle && !f.ring) return 6; // 🤘
+  return (f.thumb?1:0) + (f.index?1:0) + (f.middle?1:0) + (f.ring?1:0) + (f.pinky?1:0);
+}
+
+function dist2d(a, b){ const dx = a.x - b.x, dy = a.y - b.y; return Math.hypot(dx, dy); }
+
+// ランドマーク21点 → 指の開閉。手首からの距離比で判定し、倒しても崩れにくくする
+function fingersFromLandmarks(lm){
+  const wrist = lm[0];
+  const ext = (tip, pip) => dist2d(lm[tip], wrist) > dist2d(lm[pip], wrist) * 1.08;
+  return {
+    // 親指は小指付け根(17)からの距離で見る
+    thumb:  dist2d(lm[4], lm[17]) > dist2d(lm[3], lm[17]) * 1.15,
+    index:  ext(8, 6),
+    middle: ext(12, 10),
+    ring:   ext(16, 14),
+    pinky:  ext(20, 18),
+  };
+}
+
+// 左手の倒し判定。lmはカメラ生座標（鏡像でない）。
+// 左手の内側（体の中心＝本人の右方向）は生画像では左方向なので dx<0 が "in"。
+function tiltFromLandmarks(lm, side){
+  const dx = lm[9].x - lm[0].x;          // 手首→中指付け根
+  const dy = lm[0].y - lm[9].y;          // 上向き正
+  const angle = Math.atan2(dx, dy);      // 生画像で右へ倒れるほど正
+  const inward = side === "left" ? -angle : angle;
+  if (inward >  TILT_THRESHOLD_RAD) return "in";
+  if (inward < -TILT_THRESHOLD_RAD) return "out";
+  return "straight";
+}
+// === CHORD LOGIC END ===
+
+// ---------- 状態 ----------
+const state = {
+  sound: "piano",
+  baseKeyPc: 0,          // ラッチされたキー（初期C）
+  leftDegree: 0,         // 0=グー/なし（ミュート）, 1〜6
+  leftPresent: false,
+  rightPresent: false,
+  tilt: "straight",
+  modifier: 0,           // 0=なし, 1=+1キー, 2=-1キー, 3=7度, 4=7th
+  volume: 0.7,
+  chord: null,           // 現在のコード（chordFor結果）or null
+  chordSig: "",
+};
+const TUNING = {
+  gestureHoldMs: 120,    // 指の形の安定化
+  tiltHoldMs: 150,
+  modifierHoldMs: 100,
+  keyHoldMs: 400,        // キー選択の静止保持
+  keyStillSpeed: 0.35,   // これ以下（画面高さ/秒）なら静止とみなす
+  handLostMs: 350,       // 手が見失われてからミュートするまで
+  strumSpeed: 1.1,       // 下振り判定の速さ（画面高さ/秒）
+  strumCooldownMs: 350,
+};
+
+// ---------- 安定化（候補が一定時間続いたら確定） ----------
+function makeStabilizer(initial){
+  return { value: initial, candidate: initial, since: 0,
+    update(candidate, now, holdMs){
+      if (candidate !== this.candidate){ this.candidate = candidate; this.since = now; }
+      if (candidate !== this.value && now - this.since >= holdMs){
+        this.value = candidate; return true;
+      }
+      return false;
+    } };
+}
+const leftStab  = makeStabilizer(0);
+const tiltStab  = makeStabilizer("straight");
+const modStab   = makeStabilizer(0);
+
+// ---------- オーディオ ----------
+let audioCtx = null, masterGain = null, recDest = null, micGain = null;
+let voices = []; // {gain, oscs:[], type}
+
+function ensureAudio(){
+  if (audioCtx) { if (audioCtx.state === "suspended") audioCtx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  audioCtx = new AC();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = state.volume;
+  masterGain.connect(audioCtx.destination);
+  recDest = audioCtx.createMediaStreamDestination();
+  masterGain.connect(recDest);           // シンセ音を録音ミックスへ
+  micGain = audioCtx.createGain();
+  micGain.gain.value = 1;
+  micGain.connect(recDest);              // 歌声は録音ミックスのみ（スピーカーへ出さない）
+}
+function setVolume(v){
+  state.volume = Math.min(1, Math.max(0, v));
+  if (masterGain) masterGain.gain.setTargetAtTime(state.volume, audioCtx.currentTime, 0.03);
+  document.getElementById("volLabel").textContent = Math.round(state.volume * 100) + "%";
+  document.getElementById("volFill").style.width = (state.volume * 100) + "%";
+}
+const mfreq = m => 440 * Math.pow(2, (m - 69) / 12);
+
+function stopVoices(fadeSec){
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  for (const v of voices){
+    try {
+      v.gain.gain.cancelScheduledValues(t);
+      v.gain.gain.setValueAtTime(v.gain.gain.value, t);
+      v.gain.gain.linearRampToValueAtTime(0, t + fadeSec);
+      v.oscs.forEach(o => { try { o.stop(t + fadeSec + 0.05); } catch(e){} });
+    } catch(e){}
+  }
+  voices = [];
+}
+
+function playChord(strength){
+  if (!audioCtx || !state.chord) return;
+  const vel = Math.min(1, Math.max(0.15, strength == null ? 0.8 : strength));
+  const notes = state.chord.midiNotes;
+  if (state.sound === "synth"){
+    stopVoices(0.35); // クロスフェード
+    const t = audioCtx.currentTime;
+    for (const m of notes.concat([notes[0] + 12])){
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.16 * vel, t + 0.25);
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass"; filter.frequency.value = 1300; filter.Q.value = 0.4;
+      const oscs = [-6, 6].map(det => {
+        const o = audioCtx.createOscillator();
+        o.type = "sawtooth"; o.frequency.value = mfreq(m); o.detune.value = det;
+        o.connect(filter); o.start(t); return o;
+      });
+      filter.connect(g); g.connect(masterGain);
+      voices.push({ gain: g, oscs, type: "synth" });
+    }
+  } else if (state.sound === "piano"){
+    stopVoices(0.08);
+    const t0 = audioCtx.currentTime;
+    for (const m of notes.concat([notes[0] + 12])){
+      const g = audioCtx.createGain();
+      const peak = 0.30 * vel;
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 2.6);
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass"; filter.frequency.value = 3200;
+      const oscs = [[1, "triangle", 1], [2, "sine", 0.45], [3, "sine", 0.15]].map(([mult, type, amp]) => {
+        const o = audioCtx.createOscillator();
+        o.type = type; o.frequency.value = mfreq(m) * mult;
+        const og = audioCtx.createGain(); og.gain.value = amp;
+        o.connect(og); og.connect(filter); o.start(t0); o.stop(t0 + 2.8);
+        return o;
+      });
+      filter.connect(g); g.connect(masterGain);
+      voices.push({ gain: g, oscs, type: "piano" });
+    }
+  } else { // guitar: 低音から少しずらして弾く
+    stopVoices(0.08);
+    const t0 = audioCtx.currentTime;
+    const seq = [notes[0] - 12].concat(notes, [notes[0] + 12]);
+    seq.forEach((m, i) => {
+      const t = t0 + i * 0.045;
+      const g = audioCtx.createGain();
+      const peak = 0.26 * vel;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 1.9);
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass"; filter.Q.value = 0.7;
+      filter.frequency.setValueAtTime(3600, t);
+      filter.frequency.exponentialRampToValueAtTime(700, t + 1.2);
+      const oscs = ["sawtooth", "square"].map(type => {
+        const o = audioCtx.createOscillator();
+        o.type = type; o.frequency.value = mfreq(m);
+        const og = audioCtx.createGain(); og.gain.value = type === "sawtooth" ? 0.7 : 0.3;
+        o.connect(og); og.connect(filter); o.start(t); o.stop(t + 2.0);
+        return o;
+      });
+      filter.connect(g); g.connect(masterGain);
+      voices.push({ gain: g, oscs, type: "guitar" });
+    });
+  }
+}
+
+// 現在の状態からコードを再計算し、変わったら1回鳴らす／ミュートする
+function refreshChord(playOnChange){
+  const muted = state.leftDegree === 0;
+  let chord = null, effKeyPc = state.baseKeyPc, degree = state.leftDegree;
+  if (!muted){
+    if (state.modifier === 1) effKeyPc = (state.baseKeyPc + 1) % 12;
+    if (state.modifier === 2) effKeyPc = (state.baseKeyPc + 11) % 12;
+    if (state.modifier === 3) degree = 7;
+    chord = chordFor(effKeyPc, degree, state.tilt, state.modifier === 4);
+  }
+  const sig = muted ? "mute" : chord.name + "|" + state.sound;
+  const changed = sig !== state.chordSig;
+  state.chord = chord; state.chordSig = sig;
+  state.effKeyPc = effKeyPc; state.effDegree = muted ? 0 : degree;
+  updateReadout();
+  if (changed){
+    if (muted) stopVoices(0.15);
+    else if (playOnChange) playChord(0.8);
+  }
+}
+
+function updateReadout(){
+  document.getElementById("chordName").textContent =
+    state.chord ? state.chord.name : (state.leftPresent ? "ミュート" : "—");
+  document.getElementById("keyLabel").textContent =
+    pcName(state.effKeyPc != null ? state.effKeyPc : state.baseKeyPc) +
+    (state.modifier === 1 || state.modifier === 2 ? "（修飾中）" : "");
+  document.getElementById("degreeLabel").textContent =
+    state.effDegree ? state.effDegree + "度" : "—";
+  const modText = {0:"",1:"右1本: キー+1半音　",2:"右2本: キー−1半音　",
+                   3:"右3本: 7度に上書き　",4:"右4本: セブンス追加　"}[state.modifier];
+  document.getElementById("modifierLabel").textContent = modText;
+  document.getElementById("handStatus").textContent =
+    !state.leftPresent && !state.rightPresent ? "手が検出されていません" :
+    "左手（コード）" + (state.leftPresent ? "検出中" : "なし") +
+    " / 右手（キー・音量）" + (state.rightPresent ? "検出中" : "なし");
+}
+
+// ---------- 録画・音声書き出し ----------
+let videoRecorder = null, audioRecorder = null;
+let videoChunks = [], audioChunks = [], recStartedAt = 0, recTimer = null;
+
+function pickMime(candidates){
+  for (const m of candidates) if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+  return "";
+}
+function startRecording(){
+  ensureAudio();
+  const canvas = document.getElementById("stage");
+  const canvasStream = canvas.captureStream(30);
+  const tracks = canvasStream.getVideoTracks().concat(recDest.stream.getAudioTracks());
+  const videoMime = pickMime([
+    "video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4",
+    "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]);
+  const audioMime = pickMime(["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"]);
+  videoChunks = []; audioChunks = [];
+  videoRecorder = new MediaRecorder(new MediaStream(tracks),
+    videoMime ? { mimeType: videoMime, videoBitsPerSecond: 6_000_000 } : undefined);
+  audioRecorder = new MediaRecorder(recDest.stream,
+    audioMime ? { mimeType: audioMime } : undefined);
+  videoRecorder.ondataavailable = e => { if (e.data.size) videoChunks.push(e.data); };
+  audioRecorder.ondataavailable = e => { if (e.data.size) audioChunks.push(e.data); };
+  videoRecorder.onstop = finishRecording;
+  videoRecorder.start(250); audioRecorder.start(250);
+  recStartedAt = Date.now();
+  const btn = document.getElementById("recBtn");
+  btn.textContent = "■ 録画停止"; btn.classList.add("recording");
+  document.getElementById("recIndicator").style.display = "inline";
+  document.getElementById("downloads").style.display = "none";
+  recTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - recStartedAt) / 1000);
+    document.getElementById("recTime").textContent =
+      Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }, 500);
+}
+function stopRecording(){
+  if (videoRecorder && videoRecorder.state !== "inactive") videoRecorder.stop();
+  if (audioRecorder && audioRecorder.state !== "inactive") audioRecorder.stop();
+  clearInterval(recTimer);
+  const btn = document.getElementById("recBtn");
+  btn.textContent = "● 録画開始"; btn.classList.remove("recording");
+  document.getElementById("recIndicator").style.display = "none";
+}
+async function finishRecording(){
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const box = document.getElementById("downloads");
+  box.innerHTML = ""; box.style.display = "flex";
+  const addLink = (blob, filename, label) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    a.textContent = "⬇ " + label;
+    box.appendChild(a);
+  };
+  const vType = videoRecorder.mimeType || "video/webm";
+  const vExt = vType.includes("mp4") ? "mp4" : "webm";
+  addLink(new Blob(videoChunks, { type: vType }),
+          `air-chord-${stamp}.${vExt}`, `動画を保存（${vExt.toUpperCase()}）`);
+  // 音声: デコードしてWAV/MP3へ
+  try {
+    const aType = audioRecorder.mimeType || "audio/webm";
+    const buf = await audioCtx.decodeAudioData(
+      await new Blob(audioChunks, { type: aType }).arrayBuffer());
+    addLink(encodeWav(buf), `air-chord-${stamp}.wav`, "音声を保存（WAV）");
+    const mp3 = encodeMp3(buf);
+    if (mp3) addLink(mp3, `air-chord-${stamp}.mp3`, "音声を保存（MP3）");
+    else box.insertAdjacentHTML("beforeend",
+      '<span class="status">MP3変換ライブラリが読み込めなかったためMP3は作れませんでした</span>');
+  } catch (e) {
+    box.insertAdjacentHTML("beforeend",
+      '<span class="status err">音声の変換に失敗しました: ' + e.name + " " + e.message + "</span>");
+  }
+}
+function encodeWav(buffer){
+  const ch = Math.min(2, buffer.numberOfChannels), rate = buffer.sampleRate;
+  const len = buffer.length * ch * 2 + 44;
+  const out = new DataView(new ArrayBuffer(len));
+  const wstr = (off, s) => { for (let i = 0; i < s.length; i++) out.setUint8(off + i, s.charCodeAt(i)); };
+  wstr(0, "RIFF"); out.setUint32(4, len - 8, true); wstr(8, "WAVEfmt ");
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * ch * 2, true);
+  out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true);
+  wstr(36, "data"); out.setUint32(40, len - 44, true);
+  const chans = []; for (let c = 0; c < ch; c++) chans.push(buffer.getChannelData(c));
+  let off = 44;
+  for (let i = 0; i < buffer.length; i++) for (let c = 0; c < ch; c++){
+    const s = Math.max(-1, Math.min(1, chans[c][i]));
+    out.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true); off += 2;
+  }
+  return new Blob([out.buffer], { type: "audio/wav" });
+}
+function encodeMp3(buffer){
+  if (typeof lamejs === "undefined") return null;
+  const ch = Math.min(2, buffer.numberOfChannels), rate = buffer.sampleRate;
+  const enc = new lamejs.Mp3Encoder(ch, rate, 192);
+  const to16 = data => {
+    const a = new Int16Array(data.length);
+    for (let i = 0; i < data.length; i++){
+      const s = Math.max(-1, Math.min(1, data[i]));
+      a[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    } return a;
+  };
+  const left = to16(buffer.getChannelData(0));
+  const right = ch > 1 ? to16(buffer.getChannelData(1)) : null;
+  const parts = [];
+  for (let i = 0; i < left.length; i += 1152){
+    const l = left.subarray(i, i + 1152);
+    const r = right ? right.subarray(i, i + 1152) : null;
+    const d = right ? enc.encodeBuffer(l, r) : enc.encodeBuffer(l);
+    if (d.length) parts.push(new Uint8Array(d));
+  }
+  const end = enc.flush(); if (end.length) parts.push(new Uint8Array(end));
+  return new Blob(parts, { type: "audio/mpeg" });
+}
+
+// ---------- カメラ・マイク許可 ----------
+let camStream = null, micStream = null, micSource = null;
+const video = document.getElementById("cam");
+
+async function refreshPermStates(){
+  const show = async (name, id) => {
+    try {
+      const st = await navigator.permissions.query({ name });
+      document.getElementById(id).textContent =
+        { granted: "許可", denied: "拒否", prompt: "未要求" }[st.state] || st.state;
+      st.onchange = refreshPermStates;
+    } catch (e) {
+      document.getElementById(id).textContent = "取得不可";
+    }
+  };
+  if (navigator.permissions) { show("camera", "camPerm"); show("microphone", "micPerm"); }
+}
+
+async function startCameraMic(){
+  ensureAudio();
+  const errBox = document.getElementById("permError");
+  const status = document.getElementById("streamStatus");
+  errBox.textContent = "";
+  document.getElementById("deniedHelp").style.display = "none";
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    errBox.textContent = "getUserMedia が使えません（HTTPSまたはlocalhostで開いてください）";
+    return;
+  }
+  // まずカメラ＋マイクを同時に要求し、失敗したらカメラのみで再試行する
+  if (!camStream){
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+      attachStreams(stream);
+    } catch (e1) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          audio: false,
+        });
+        attachStreams(stream);
+        errBox.textContent = "マイクは取得できませんでした（" + e1.name + ": " + e1.message +
+          "）。カメラのみで開始します。歌声なしで録画できます。";
+        if (e1.name === "NotAllowedError")
+          document.getElementById("deniedHelp").style.display = "block";
+      } catch (e2) {
+        errBox.textContent = "カメラを取得できませんでした（" + e2.name + ": " + e2.message + "）";
+        status.textContent = "開始できませんでした";
+        if (e2.name === "NotAllowedError")
+          document.getElementById("deniedHelp").style.display = "block";
+        refreshPermStates();
+        return;
+      }
+    }
+  } else if (!micStream){
+    // カメラ開始済みでマイクだけ無い場合はマイクを追加要求
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      attachMic(stream);
+      status.innerHTML = '<span class="ok">カメラ・マイク開始済み</span>';
+    } catch (e) {
+      errBox.textContent = "マイクを取得できませんでした（" + e.name + ": " + e.message + "）";
+      if (e.name === "NotAllowedError")
+        document.getElementById("deniedHelp").style.display = "block";
+    }
+  }
+  refreshPermStates();
+}
+function attachStreams(stream){
+  const vTracks = stream.getVideoTracks(), aTracks = stream.getAudioTracks();
+  camStream = new MediaStream(vTracks);
+  video.srcObject = camStream;
+  video.play().catch(() => {});
+  if (aTracks.length) attachMic(new MediaStream(aTracks));
+  document.getElementById("streamStatus").innerHTML =
+    '<span class="ok">カメラ' + (aTracks.length ? "・マイク" : "のみ") + "開始済み</span>";
+  document.getElementById("recBtn").disabled = false;
+  startHandTracking();
+}
+function attachMic(stream){
+  micStream = stream;
+  ensureAudio();
+  if (micSource) { try { micSource.disconnect(); } catch(e){} }
+  micSource = audioCtx.createMediaStreamSource(stream);
+  micSource.connect(micGain);
+  applyMicMix();
+}
+function applyMicMix(){
+  if (micGain) micGain.gain.value =
+    document.getElementById("micMix").checked ? 1 : 0;
+}
+
+// ---------- 手の追跡とジェスチャー処理 ----------
+let hands = null, trackingStarted = false, sendBusy = false;
+let latestHands = [];   // [{side:"left"|"right", lm:[...]}]
+let lastRightWrist = null, lastRightTime = 0, lastStrumAt = 0;
+let keyCandidate = 0, keyCandidateSince = 0;
+
+function startHandTracking(){
+  if (trackingStarted) return;
+  trackingStarted = true;
+  if (typeof Hands === "undefined"){
+    document.getElementById("permError").textContent =
+      "MediaPipe Hands を読み込めませんでした（ネットワークを確認してください）";
+    return;
+  }
+  hands = new Hands({ locateFile: f =>
+    "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/" + f });
+  hands.setOptions({
+    maxNumHands: 2, modelComplexity: 1,
+    minDetectionConfidence: 0.6, minTrackingConfidence: 0.5,
+    selfieMode: false,
+  });
+  hands.onResults(onHandResults);
+  const loop = async () => {
+    requestAnimationFrame(loop);
+    if (sendBusy || video.readyState < 2) return;
+    sendBusy = true;
+    try { await hands.send({ image: video }); } catch (e) { /* 次フレームで再試行 */ }
+    sendBusy = false;
+  };
+  requestAnimationFrame(loop);
+  requestAnimationFrame(drawStage);
+}
+
+function onHandResults(results){
+  const swap = document.getElementById("swapHands").checked;
+  latestHands = [];
+  const lms = results.multiHandLandmarks || [];
+  const handed = results.multiHandedness || [];
+  for (let i = 0; i < lms.length; i++){
+    // MediaPipeのラベルは鏡像前提のため、本人の左右と逆になる場合がある。
+    // 既定ではラベルを反転して本人の左右とし、合わない場合は入れ替えスイッチで直す。
+    let side = handed[i] && handed[i].label === "Left" ? "right" : "left";
+    if (swap) side = side === "left" ? "right" : "left";
+    latestHands.push({ side, lm: lms[i] });
+  }
+  processGestures(performance.now());
+}
+
+function processGestures(now){
+  const left  = latestHands.find(h => h.side === "left");
+  const right = latestHands.find(h => h.side === "right");
+  state.leftPresent = !!left;
+  state.rightPresent = !!right;
+
+  // --- 左手: 度数と倒し ---
+  const leftValue = left ? gestureValue(fingersFromLandmarks(left.lm)) : 0;
+  const leftHold = left ? TUNING.gestureHoldMs : TUNING.handLostMs;
+  if (leftStab.update(leftValue, now, leftHold)){
+    state.leftDegree = leftStab.value;
+    if (state.leftDegree === 0) state.modifier = 0, modStab.value = 0, modStab.candidate = 0;
+    refreshChord(true);
+  }
+  if (left && state.leftDegree > 0){
+    if (tiltStab.update(tiltFromLandmarks(left.lm, "left"), now, TUNING.tiltHoldMs)){
+      state.tilt = tiltStab.value;
+      refreshChord(true);
+    }
+  }
+
+  // --- 右手 ---
+  if (right){
+    const fingers = fingersFromLandmarks(right.lm);
+    const value = gestureValue(fingers);
+    const wrist = right.lm[0];
+    // 手首の速さ（画面高さ/秒）
+    let speed = 0, vy = 0;
+    if (lastRightWrist && now > lastRightTime){
+      const dt = (now - lastRightTime) / 1000;
+      vy = (wrist.y - lastRightWrist.y) / dt;
+      speed = Math.hypot(wrist.x - lastRightWrist.x, wrist.y - lastRightWrist.y) / dt;
+    }
+    lastRightWrist = { x: wrist.x, y: wrist.y }; lastRightTime = now;
+
+    if (state.leftDegree === 0){
+      // 左グー中のみ: 静止保持でキー選択（ラッチ）。左手が映っていない間は選ばない
+      if (left && value >= 1 && value <= 6 && speed < TUNING.keyStillSpeed){
+        if (value !== keyCandidate){ keyCandidate = value; keyCandidateSince = now; }
+        else if (now - keyCandidateSince >= TUNING.keyHoldMs){
+          const pc = KEY_PCS[value - 1];
+          if (pc !== state.baseKeyPc){ state.baseKeyPc = pc; refreshChord(false); }
+        }
+      } else {
+        keyCandidate = 0;
+      }
+      if (state.modifier !== 0){ state.modifier = 0; refreshChord(false); }
+    } else {
+      // コード表示中: 右1〜4本は修飾（出している間だけ）
+      const mod = (value >= 1 && value <= 4) ? value : 0;
+      if (modStab.update(mod, now, TUNING.modifierHoldMs)){
+        state.modifier = modStab.value;
+        refreshChord(true);
+      }
+      keyCandidate = 0;
+    }
+
+    // グーの高さで音量（グーをやめたら保持）
+    if (value === 0){
+      const v = (0.85 - wrist.y) / (0.85 - 0.15);
+      setVolume(state.volume + (Math.min(1, Math.max(0, v)) - state.volume) * 0.35);
+    }
+
+    // パーの下振りで弾き直し
+    if (value === 5 && vy > TUNING.strumSpeed &&
+        now - lastStrumAt > TUNING.strumCooldownMs && state.chord){
+      lastStrumAt = now;
+      playChord(Math.min(1, 0.35 + vy / 3));
+    }
+  } else {
+    lastRightWrist = null;
+    keyCandidate = 0;
+    if (state.leftDegree > 0 && state.modifier !== 0){
+      if (modStab.update(0, now, TUNING.handLostMs)){
+        state.modifier = 0; refreshChord(true);
+      }
+    }
+  }
+  updateReadout();
+}
+
+// ---------- 描画（録画にもそのまま使う） ----------
+const stage = document.getElementById("stage");
+const sctx = stage.getContext("2d");
+function drawStage(){
+  requestAnimationFrame(drawStage);
+  const W = stage.width, H = stage.height;
+  sctx.fillStyle = "#000"; sctx.fillRect(0, 0, W, H);
+  let scale = 1, offX = 0, offY = 0, vw = W, vh = H;
+  if (video.readyState >= 2 && video.videoWidth){
+    vw = video.videoWidth; vh = video.videoHeight;
+    scale = Math.max(W / vw, H / vh);
+    offX = (W - vw * scale) / 2; offY = (H - vh * scale) / 2;
+    sctx.save();
+    sctx.translate(W, 0); sctx.scale(-1, 1);   // 鏡像表示
+    sctx.drawImage(video, offX, offY, vw * scale, vh * scale);
+    sctx.restore();
+  } else {
+    sctx.fillStyle = "#8b949e"; sctx.font = "28px sans-serif";
+    sctx.textAlign = "center";
+    sctx.fillText("「カメラとマイクを許可する」を押してください", W / 2, H / 2);
+  }
+  const px = lm => W - (lm.x * vw * scale + offX);
+  const py = lm => lm.y * vh * scale + offY;
+  for (const hand of latestHands){
+    sctx.fillStyle = "#ffffff";
+    for (const lm of hand.lm){
+      sctx.beginPath(); sctx.arc(px(lm), py(lm), 6, 0, Math.PI * 2); sctx.fill();
+    }
+    const wrist = hand.lm[0];
+    sctx.font = "bold 26px sans-serif"; sctx.textAlign = "center";
+    sctx.fillStyle = hand.side === "left" ? "#58a6ff" : "#f0b429";
+    sctx.fillText(hand.side === "left" ? "左手・コード" : "右手・キー",
+                  px(wrist), py(wrist) + 44);
+  }
+  // コード名など（録画画面に入る）
+  sctx.textAlign = "left";
+  sctx.fillStyle = "rgba(0,0,0,0.45)";
+  sctx.fillRect(0, 0, W, 118);
+  sctx.fillStyle = "#ffffff";
+  sctx.font = "bold 72px sans-serif";
+  sctx.fillText(state.chord ? state.chord.name : "—", 28, 84);
+  sctx.font = "30px sans-serif";
+  const keyText = "Key " + pcName(state.effKeyPc != null ? state.effKeyPc : state.baseKeyPc);
+  const degText = state.effDegree ? " / " + state.effDegree + "度" : "";
+  const modText = {0:"",1:" / キー+1",2:" / キー−1",3:" / 7度",4:" / 7th"}[state.modifier];
+  sctx.fillText(keyText + degText + modText, 320, 80);
+  if (videoRecorder && videoRecorder.state === "recording"){
+    sctx.fillStyle = "#f85149"; sctx.font = "bold 30px sans-serif";
+    sctx.textAlign = "right"; sctx.fillText("● REC", W - 28, 56);
+  }
+}
+
+// ---------- UI配線 ----------
+document.getElementById("allowBtn").addEventListener("click", startCameraMic);
+document.getElementById("micMix").addEventListener("change", applyMicMix);
+document.getElementById("recBtn").addEventListener("click", () => {
+  if (videoRecorder && videoRecorder.state === "recording") stopRecording();
+  else startRecording();
+});
+function setSound(name){
+  state.sound = name;
+  document.querySelectorAll(".soundBtn").forEach(b =>
+    b.classList.toggle("active", b.dataset.sound === name));
+  ensureAudio();
+  state.chordSig = "";            // 音色変更で鳴らし直す
+  refreshChord(true);
+}
+document.querySelectorAll(".soundBtn").forEach(b =>
+  b.addEventListener("click", () => setSound(b.dataset.sound)));
+window.addEventListener("keydown", e => {
+  if (e.key === "1") setSound("piano");
+  else if (e.key === "2") setSound("synth");
+  else if (e.key === "3") setSound("guitar");
+});
+setVolume(state.volume);
+refreshChord(false);
+refreshPermStates();
+requestAnimationFrame(drawStage);
+</script>
+</body>
+</html>
