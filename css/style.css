@@ -1,0 +1,49 @@
+:root{
+  --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --text:#e6edf3;
+  --muted:#8b949e; --accent:#58a6ff; --accent2:#f0b429; --danger:#f85149;
+  --ok:#3fb950; --border:#30363d;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+header{padding:14px 20px 6px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header h1{margin:0;font-size:26px;letter-spacing:.02em}
+header .ver{color:var(--muted);font-size:13px}
+header .tag{color:var(--muted);font-size:14px}
+main{display:flex;gap:16px;padding:12px 20px 24px;flex-wrap:wrap;align-items:flex-start}
+.stage-wrap{flex:2 1 640px;min-width:320px}
+canvas#stage{width:100%;aspect-ratio:16/9;background:#000;border:1px solid var(--border);
+  border-radius:12px;display:block}
+.side{flex:1 1 300px;min-width:280px;display:flex;flex-direction:column;gap:12px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px}
+.panel h2{margin:0 0 10px;font-size:15px;color:var(--muted);font-weight:600}
+.readout{display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+#chordName{font-size:56px;font-weight:800;line-height:1;min-height:56px}
+.readout .sub{color:var(--muted);font-size:15px;line-height:1.7}
+.readout .sub b{color:var(--text)}
+#modifierLabel{color:var(--accent2);font-weight:700}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--border);
+  border-radius:8px;padding:9px 14px;font-size:15px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:#04101f;font-weight:700;border-color:var(--accent)}
+button.recording{background:var(--danger);color:#fff;border-color:var(--danger);font-weight:700}
+button.active{background:var(--accent);color:#04101f;font-weight:700;border-color:var(--accent)}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap}
+.status{font-size:14px;line-height:1.8;color:var(--muted)}
+.status b{color:var(--text)}
+.status .err{color:var(--danger);word-break:break-all}
+.status .ok{color:var(--ok)}
+#deniedHelp{display:none;margin-top:8px;font-size:13.5px;line-height:1.8;
+  background:var(--panel2);border-radius:8px;padding:10px 12px}
+label.check{display:flex;gap:8px;align-items:center;font-size:14.5px;cursor:pointer;padding:4px 0}
+.volbar{height:10px;background:var(--panel2);border-radius:5px;overflow:hidden;margin-top:6px}
+#volFill{height:100%;width:70%;background:var(--accent);transition:width .08s linear}
+#downloads{display:none;flex-direction:column;gap:8px;margin-top:10px}
+#downloads a{color:var(--accent);font-size:15px}
+.howto{font-size:14px;line-height:1.9;color:var(--muted)}
+.howto b{color:var(--text)}
+.howto table{border-collapse:collapse;margin:6px 0}
+.howto td{padding:2px 14px 2px 0;vertical-align:top}
+#recIndicator{color:var(--danger);font-weight:700;display:none}
+footer{padding:0 20px 20px;color:var(--muted);font-size:13px;line-height:1.8}

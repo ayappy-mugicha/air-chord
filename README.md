@@ -66,10 +66,19 @@ SNS への自動投稿はありません。
 
 ## 構成
 
-- `index.html` — CSS / JS 内包の単一ファイル
+ビルド不要の静的構成です（GitHub Pages にそのまま置けます）。
+
+- `index.html` — マークアップのみ
+- `css/style.css` — スタイル
+- `js/main.js` — 初期化・カメラ・マイク許可・描画・状態管理・ジェスチャー処理
+- `js/chord.js` — コード計算の純粋ロジック（DOM 非依存）
+- `js/gesture.js` — 指・倒しの判定（DOM 非依存）
+- `js/audio.js` — 音色合成（ピアノ／シンセ／ギター風、Web Audio）
+- `js/recorder.js` — 録画と音声書き出し（WAV / MP3）
+- `tests/chord.test.js` — コード計算・判定ロジックのテスト（`npm test`、ブラウザ不要）
 - 手の追跡: [MediaPipe Hands](https://github.com/google-ai-edge/mediapipe)（jsDelivr CDN から読み込み）
 - MP3 変換: [lamejs](https://github.com/zhuker/lamejs)（jsDelivr CDN から読み込み）
 - 音は Web Audio による合成（外部サンプル音源なし）
 
-判定のしきい値（倒し角度、静止保持時間、振りの速さなど）は `index.html` 内の
-`TILT_THRESHOLD_RAD` と `TUNING` で調整できます。
+判定のしきい値は、倒し角度が `js/gesture.js` の `TILT_THRESHOLD_RAD`、
+静止保持時間・振りの速さなどは `js/main.js` の `TUNING` で調整できます。
